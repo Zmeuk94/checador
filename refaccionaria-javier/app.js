@@ -352,7 +352,8 @@ let oculto = 0;
 window.__atras = () => { if (!cfg || window.__guardado) return; dentro ? salir() : inicio(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (dentro && Date.now() - oculto > 60000) salir(); else if (cfg && $('#rh')) inicio(); } else oculto = Date.now(); });
 (async () => {
+  if (!window.isSecureContext) return pintar('<main><h1>Usa la dirección segura</h1><p>Abre esta misma dirección, pero que empiece con <b>https://</b></p></main>');
   if (window.__faltaInstalar) return pintar('<header class="reloj"><b class="n">Refaccionaria Javier</b></header><main><h1>Agrégalo a la pantalla de inicio</h1><p>1. Toca el botón <b>Compartir</b> de Safari (el cuadro con una flecha hacia arriba).</p><p>2. Elige <b>Agregar a inicio</b> y toca <b>Agregar</b>.</p><p>3. Cierra Safari y abre <b>Ref. Javier</b> desde el ícono nuevo.</p><p class="g">Hazlo así desde el principio: lo que se registra en Safari no pasa al ícono.</p></main>');
-  if (!window.isSecureContext || !crypto.randomUUID || !navigator.mediaDevices) return pintar('<main><h1>Actualiza el iPhone</h1><p>El checador necesita iOS 16.4 o posterior. Revisa en Ajustes, General, Actualización de software.</p></main>');
+  if (!crypto.randomUUID || !navigator.mediaDevices) return pintar('<main><h1>Actualiza el iPhone</h1><p>El checador necesita iOS 16.4 o posterior. Revisa en Ajustes, General, Actualización de software.</p></main>');
   try { db = await abrir(); cfg = await leer('config', 'cfg'); cfg ? (sincronizar(), await inicio()) : primera(); } catch (e) { console.error(e); pintar('<main><h1>No se pudo abrir la base de datos</h1><p>Revisa que el celular tenga espacio libre y vuelve a abrir la app.</p></main>'); }
 })();
