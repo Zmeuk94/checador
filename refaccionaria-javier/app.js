@@ -244,18 +244,37 @@ function aMano(em) { forma('Agregar registro a mano', `<label class="c">Empleado
   const e = em.find(x => x.id === $('#e').value), ts = new Date($('#f').value).getTime(), nota = $('#no').value.trim(); if (!e || !ts || !nota) return alerta('Completa empleado, fecha y motivo.'); if (ts > Date.now()) return alerta('La fecha no puede ser futura.');
   await guardarReg({ id: uid(), emp: e.id, nombre: e.nombre, tipo: $('#t').value, ts, manual: true, nota, creado: Date.now() }); panel('registros', 'Registro guardado.'); }, 'registros'); }
 
+const JORNADA = () => cfg.jornada || 8;
+// Se leen semanas completas para que las horas extra salgan bien aunque el periodo empiece a media semana.
 async function filasHoras() {
-  const em = await todos('empleados'), rs = await rango(inicioDe(fil.d) - 864e5, finDe(fil.h) + 864e5);
-  return em.filter(e => !fil.e || e.id === fil.e).flatMap(e => L.reporte(rs.filter(r => r.emp === e.id), e).filter(x => x.dia >= fil.d && x.dia <= fil.h).map(x => ({ nombre: e.nombre, ...x })));
+  const em = await todos('empleados'), ini = L.lunes(fil.d), rs = await rango(inicioDe(ini) - 864e5, finDe(fil.h) + 864e5);
+  return em.filter(e => !fil.e || e.id === fil.e).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).flatMap(e => {
+    const fs = L.extras(L.reporte(rs.filter(r => r.emp === e.id), e).filter(x => x.dia >= ini && x.dia <= fil.h), JORNADA()).filter(x => x.dia >= fil.d), base = {};
+    return fs.map(x => ({ emp: e.id, nombre: e.nombre, ...x, previas: base[x.semana] ??= x.acumulado }));
+  });
 }
 async function verHoras(mio) {
   fil.d ||= hoy(); fil.h ||= hoy();
   const em = await todos('empleados'), fs = await filasHoras(); if (mio !== turno) return; const tot = {};
-  fs.forEach(f => { const t = tot[f.nombre] ||= { ms: 0, r: 0, a: 0 }; t.ms += f.ms || 0; if (f.retardo) t.r++; if (f.avisos.length) t.a++; });
+  fs.forEach(f => { const t = tot[f.emp] ||= { n: f.nombre, ms: 0, x: 0, r: 0, a: 0 }; t.ms += f.ms || 0; t.x += f.extra; if (f.retardo) t.r++; if (f.avisos.length) t.a++; });
   const h = x => x ? L.hora(x) : '–';
-  $('#m').innerHTML = filtros(em) + `<div class="dos"><button class="btn s" id="s7">Últimos 7 días</button><button class="btn s" id="s15">Últimos 15 días</button></div>` + (fs.length ? `<h2>Totales</h2><div class="tw"><table><tr><th>Empleado<th>Horas<th>Retardos<th>Por revisar</tr>${Object.entries(tot).map(([n, t]) => `<tr><td>${esc(n)}<td>${L.duracion(t.ms)}<td>${t.r}<td>${t.a}</tr>`).join('')}</table></div><h2>Por día</h2><div class="tw"><table><tr><th>Día<th>Empleado<th>Entrada<th>Comida<th>Regreso<th>Salida<th>Horas<th>Notas</tr>${fs.map(f => `<tr><td>${f.dia}<td>${esc(f.nombre)}<td>${h(f.entrada)}<td>${h(f.comida)}<td>${h(f.regreso)}<td>${h(f.salida)}<td>${L.duracion(f.ms) || '–'}<td>${esc([f.retardo ? `Retardo ${f.retardo} min` : '', ...f.avisos].filter(Boolean).join(', '))}</tr>`).join('')}</table></div><button class="btn" id="ex">Guardar reporte para Excel</button>` : '<p class="g">No hay registros en estas fechas.</p>');
-  alFiltrar('horas'); const ult = n => { fil.d = hace(n - 1); fil.h = hoy(); panel('horas'); }; clic('#s7', () => ult(7)); clic('#s15', () => ult(15));
-  clic('#ex', async () => { const ok = await entregar(new Blob([L.csv([['Día', 'Empleado', 'Entrada', 'Salida a comer', 'Regreso', 'Salida', 'Horas', 'Minutos de retardo', 'Notas'], ...fs.map(f => [f.dia, f.nombre, ...[f.entrada, f.comida, f.regreso, f.salida].map(x => x ? L.hora(x) : ''), L.duracion(f.ms), f.retardo || '', f.avisos.join(', ')])])], { type: 'text/csv' }), `asistencia_${fil.d}_a_${fil.h}.csv`); if (ok) alerta('Reporte guardado.', 'ok'); });
+  $('#m').innerHTML = filtros(em) + `<div class="tres"><button class="btn s" id="s7">7 días</button><button class="btn s" id="s15">15 días</button><button class="btn s" id="sm">Este mes</button></div>` + (fs.length ? `<button class="btn g2" id="ex">Descargar Excel</button><h2>Totales</h2><div class="tw"><table><tr><th>Empleado<th>Horas<th>Extra<th>Retardos<th>Por revisar</tr>${Object.values(tot).map(t => `<tr><td>${esc(t.n)}<td>${L.duracion(t.ms)}<td>${L.duracion(t.x)}<td>${t.r}<td>${t.a}</tr>`).join('')}</table></div><h2>Por día</h2><div class="tw"><table><tr><th>Día<th>Empleado<th>Entrada<th>Comida<th>Regreso<th>Salida<th>Horas<th>Extra<th>Notas</tr>${fs.map(f => `<tr><td>${f.dia}<td>${esc(f.nombre)}<td>${h(f.entrada)}<td>${h(f.comida)}<td>${h(f.regreso)}<td>${h(f.salida)}<td>${L.duracion(f.ms) || '–'}<td>${f.extra ? L.duracion(f.extra) : '–'}<td>${esc([f.retardo ? `Retardo ${f.retardo} min` : '', ...f.avisos].filter(Boolean).join(', '))}</tr>`).join('')}</table></div>` : '<p class="g">No hay registros en estas fechas.</p>');
+  alFiltrar('horas'); const desde = d => { fil.d = d; fil.h = hoy(); panel('horas'); }; clic('#s7', () => desde(hace(6))); clic('#s15', () => desde(hace(14))); clic('#sm', () => desde(hoy().slice(0, 8) + '01'));
+  clic('#ex', async b => {
+    b.disabled = true; b.textContent = 'Preparando Excel…';
+    try { const ok = await entregar(await hacerExcel(em, fs, (n, t) => { b.textContent = `Agregando fotos: ${n} de ${t}`; ultimo = Date.now(); }), `Asistencia ${fil.d} a ${fil.h}.xlsx`); if (ok && mio === turno) alerta('Excel listo.', 'ok'); }
+    finally { b.disabled = false; b.textContent = 'Descargar Excel'; }
+  });
+}
+async function hacerExcel(em, filas, avance) {
+  const regs = (await rango(inicioDe(fil.d), finDe(fil.h))).filter(r => !fil.e || r.emp === fil.e);
+  // Dos empleados con el mismo nombre se distinguen en el Excel con un número.
+  const nom = {}, usados = {}; em.forEach(e => { const k = e.nombre.toLowerCase(); usados[k] = (usados[k] || 0) + 1; nom[e.id] = usados[k] > 1 ? `${e.nombre} (${usados[k]})` : e.nombre; });
+  const hay = new Set([...filas.map(f => f.emp), ...regs.map(r => r.emp)]);
+  let logo = ''; for (const u of ['logo.png', 'icono-192.png']) { try { const r = await fetch(u); if (r.ok) { const b = await r.blob(); logo = await new Promise(ok => { const l = new FileReader(); l.onload = () => ok(l.result); l.readAsDataURL(b); }); break; } } catch { /* sin logo */ } }
+  return Excel.crear({ negocio: cfg.negocio, desde: fil.d, hasta: fil.h, logo, jornada: JORNADA(), avance, foto: id => leer('fotos', id),
+    empleados: em.filter(e => hay.has(e.id)).map(e => ({ id: e.id, nombre: nom[e.id] })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')), filas: filas.map(f => ({ ...f, nombre: nom[f.emp] })),
+    registros: regs.map(r => { const u = L.textoUbicacion(r.ub, cfg.lugar); return { id: r.id, emp: r.emp, ts: r.ts, nombre: nom[r.emp] || r.nombre, tipo: L.TIPOS[r.tipo], foto: r.foto, ubicacion: r.manual ? '' : u.texto, malUbicacion: u.nivel === 'mal', mapa: r.ub?.lat != null ? `https://maps.google.com/?q=${+r.ub.lat},${+r.ub.lng}` : '', notas: notas(r).join('. '), anulado: !!r.anulado }; }) });
 }
 async function entregar(blob, nombre) {
   if (!Nativo.abrirArchivo()) throw new Error('no hay espacio en el celular');
@@ -304,19 +323,16 @@ async function enrolar(e) {
 async function verAjustes(mio) {
   const dias = cfg.respaldo ? Math.floor((Date.now() - cfg.respaldo) / 864e5) : null, pend = (await todos('registros')).filter(r => !r.env).length; if (mio !== turno) return;
   $('#m').innerHTML = `<h2>Respaldo</h2><p class="e ${dias == null || dias > 7 ? 'mal' : 'ok'}">${dias == null ? 'Aún no has hecho un respaldo.' : dias ? `Último respaldo hace ${dias} día(s).` : 'Último respaldo: hoy.'}</p><p>Las fotos y los datos completos están solo en este celular. Si se pierde, se descompone o se desinstala la app, solo se recuperan con un respaldo. Haz uno cada semana y guárdalo en un lugar privado. Lleva registros y fotos, pero no los rostros: en otro celular hay que registrarlos otra vez.</p><button class="btn" id="rp">Hacer respaldo</button><button class="btn s" id="rs">Restaurar un respaldo</button><input type="file" id="ar" accept=".json,application/json" hidden>
-  <h2>Google Sheets</h2>${cfg.hoja ? `<p class="e ${pend ? 'medio' : 'ok'}">Conectado a “${esc(cfg.hoja.nombre)}”. ${pend ? `${pend} registro(s) por enviar${errHoja ? ': ' + esc(errHoja) : ''}.` : 'Todo está enviado.'}</p><button class="btn s" id="he">Enviar ahora</button><button class="btn s" id="hd">Desconectar</button>` : `<p>Cada checada se copia a tu hoja cuando hay internet. No se envían fotos ni rostros.</p><label class="c">Código de conexión<small>Cópialo del menú Checador de tu hoja.</small><input id="hc" autocomplete="off" spellcheck="false"></label><button class="btn s" id="hk">Conectar</button>`}
+  ${cfg.hoja ? `<h2>Google Sheets</h2><p class="e ${pend ? 'medio' : 'ok'}">Conectado a “${esc(cfg.hoja.nombre)}”. ${pend ? `${pend} registro(s) por enviar${errHoja ? ': ' + esc(errHoja) : ''}.` : 'Todo está enviado.'}</p><button class="btn s" id="he">Enviar ahora</button><button class="btn s" id="hd">Desconectar</button>` : ''}
   <h2>Ubicación del negocio</h2><p>${cfg.lugar ? `Definida, con un radio de ${cfg.lugar.radio} m.` : 'Sin definir. Se guarda la ubicación, pero no se compara con el negocio.'}</p><label class="c">Radio permitido (metros)<input type="number" id="ra" min="30" max="2000" value="${cfg.lugar?.radio || 100}"></label><button class="btn s" id="lu">Usar el lugar donde estoy ahora</button>
   <h2>Voz</h2><button class="btn s" id="vo">${cfg.voz === false ? 'Activar la voz' : 'Apagar la voz'}</button>
+  <h2>Horas extra</h2><label class="c">Horas normales por día<small>Lo que pase de aquí, o del máximo semanal de ley, cuenta como extra.</small><input type="number" id="jo" min="1" max="12" step="0.5" value="${JORNADA()}"></label><button class="btn s" id="gj">Guardar horas normales</button>
   <h2>Giro de cabeza</h2><p>${cfg.giro ? 'Encendido. Evita que chequen con una foto del empleado.' : 'Apagado. Solo hay que mirar a la cámara, pero una foto del empleado podría engañar a la app.'}</p><button class="btn s" id="gi">${cfg.giro ? 'Dejar de pedir el giro' : 'Pedir el giro'}</button>
   <h2>Datos</h2><label class="c">Nombre del negocio<input id="ng" maxlength="60" value="${esc(cfg.negocio)}"></label><button class="btn s" id="gn">Guardar nombre</button><button class="btn s" id="cp">Cambiar PIN de administrador</button>`;
   clic('#lu', async b => { const r = +$('#ra').value; if (!(r >= 30 && r <= 2000)) return alerta('El radio debe estar entre 30 y 2000 metros.'); b.textContent = 'Buscando ubicación…'; const u = await ubicar(); if (mio !== turno) return; b.textContent = 'Usar el lugar donde estoy ahora'; if (u.error) return alerta('No se guardó: ' + u.error + '.'); if (u.precision > r) return alerta(`La señal es imprecisa (±${Math.round(u.precision)} m). Acércate a una ventana e intenta de nuevo.`); cfg.lugar = { lat: u.lat, lng: u.lng, radio: r }; await guardarCfg(); panel('ajustes', 'Ubicación del negocio guardada.'); });
-  clic('#hk', async b => {
-    const m = $('#hc').value.trim().match(/^(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)#(\w{20,100})$/); if (!m) return alerta('Ese código no es válido. Cópialo completo desde el menú Checador de tu hoja.');
-    b.textContent = 'Conectando…'; const h = { url: m[1], clave: m[2] }; try { h.nombre = (await llamar(h, [])).hoja; } catch (e) { b.textContent = 'Conectar'; return alerta('No se conectó: ' + e.message + '.'); }
-    cfg.hoja = h; await guardarCfg(); await sincronizar(); if (mio === turno) panel('ajustes', 'Conectado a tu hoja de Google.');
-  });
   clic('#he', async b => { b.textContent = 'Enviando…'; await sincronizar(); while (enviando) await esperar(200); if (mio !== turno) return; await panel('ajustes', errHoja ? undefined : 'Todo está enviado.'); if (errHoja) alerta('No se envió: ' + errHoja + '. Se intentará solo cada minuto.'); });
   clic('#hd', async () => { delete cfg.hoja; errHoja = ''; await guardarCfg(); panel('ajustes', 'Desconectado. Los registros siguen en este celular.'); });
+  clic('#gj', async () => { const j = +$('#jo').value; if (!(j >= 1 && j <= 12)) return alerta('Las horas normales deben estar entre 1 y 12.'); cfg.jornada = j; await guardarCfg(); panel('ajustes', 'Horas normales guardadas.'); });
   clic('#gi', async () => { cfg.giro = !cfg.giro; await guardarCfg(); panel('ajustes', cfg.giro ? 'Se pedirá el giro.' : 'Ya no se pedirá el giro.'); });
   clic('#vo', async () => { cfg.voz = cfg.voz === false; await guardarCfg(); panel('ajustes', cfg.voz ? 'Voz activada.' : 'Voz apagada.'); });
   clic('#gn', async () => { const n = $('#ng').value.trim(); if (!n) return alerta('Escribe el nombre.'); cfg.negocio = n; await guardarCfg(); panel('ajustes', 'Nombre guardado.'); });

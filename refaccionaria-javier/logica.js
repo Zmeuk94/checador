@@ -46,10 +46,11 @@
     if (!s) avisos.push('Sin salida');
     if (c && !g2) avisos.push('Falta regreso de comida');
     if (!c && g2) avisos.push('Falta salida a comer');
+    const mi = x => Math.floor(x.ts / 60000) * 60000; // se cuenta por minuto, igual que se muestra
     if (e && s) {
-      ms = s.ts - e.ts;
-      if (c && g2) ms -= g2.ts - c.ts;
-      else if (c) ms = c.ts - e.ts; // sin regreso solo se cuenta lo comprobado
+      ms = mi(s) - mi(e);
+      if (c && g2) ms -= mi(g2) - mi(c);
+      else if (c) ms = mi(c) - mi(e); // sin regreso solo se cuenta lo comprobado
     }
     let retardo = 0;
     if (e && emp && emp.horaEntrada) {
@@ -67,6 +68,19 @@
       if (vistos.has(r.dia)) r.retardo = 0;
       if (r.entrada) vistos.add(r.dia);
       return r;
+    });
+  }
+  // Semana de lunes a domingo, con el límite de la ley para el año en que empieza el día trabajado.
+  const MAXIMO = { 2027: 46, 2028: 44, 2029: 42 }, DOBLE = { 2028: 10, 2029: 11 };
+  const maximo = a => a < 2027 ? 48 : a > 2029 ? 40 : MAXIMO[a], topeDoble = a => a < 2028 ? 9 : a > 2029 ? 12 : DOBLE[a];
+  const lunes = f => { const [a, m, d] = f.split('-').map(Number), x = new Date(a, m - 1, d, 12); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return dia(x); };
+  // Reparte las horas de UN empleado en normales y extra: por día (jornada) y por semana (máximo legal).
+  function extras(filas, jornada) {
+    const sem = {}, H = 3600e3;
+    return [...filas].sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : (a.entrada || 0) - (b.entrada || 0)).map(f => {
+      const anio = +f.dia.slice(0, 4), w = lunes(f.dia), s = sem[w] ||= { n: 0, dias: {} }, mx = maximo(anio), hoy = s.dias[f.dia] || 0;
+      const normal = f.ms == null ? 0 : Math.max(0, Math.min(f.ms, jornada * H - hoy, mx * H - s.n)), previas = s.n; s.n += normal; s.dias[f.dia] = hoy + normal;
+      return { ...f, semana: w, maximo: mx, topeDoble: topeDoble(anio), jornada: +((jornada * H - hoy) / H).toFixed(4), acumulado: previas, normal, extra: f.ms == null ? 0 : f.ms - normal };
     });
   }
   function distancia(a, b) {
@@ -88,6 +102,6 @@
   // Excel ejecuta lo que empieza con = + - @, por eso se neutraliza.
   const celda = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   const csv = filas => '\ufeff' + filas.map(f => f.map(celda).join(',')).join('\r\n');
-  g.L = { TIPOS, siguiente, dia, hora, turnos, estado, reporte, distancia, textoUbicacion, duracion, csv, validos };
+  g.L = { extras, lunes, TIPOS, siguiente, dia, hora, turnos, estado, reporte, distancia, textoUbicacion, duracion, csv, validos };
   if (typeof module !== 'undefined') module.exports = g.L;
 })(typeof window !== 'undefined' ? window : globalThis);
